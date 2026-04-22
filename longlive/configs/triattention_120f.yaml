@@ -1,8 +1,16 @@
-# TriAttention KV Compression -- 120-frame example config
-# Two-step workflow:
-#   1. Calibrate: collect Q statistics (use kv_compression_mode: calibrate)
-#   2. Compress:  run inference with reduced KV cache (this config)
-# See https://github.com/WeianMao/triattention for details.
+# TriAttention single-prompt config (Setting 2) -- 120-frame generation
+# Runs LongLive's causal inference pipeline on a single prompt per sample,
+# with TriAttention pruning roughly 50% of tokens from the local-attention window.
+#
+# To run:
+#   python -m longlive.run --config_path longlive/configs/triattention_120f.yaml
+#
+# Key ideas:
+#   - Compression runs on top of LongLive's local attention (local_attn_size > 0).
+#   - The KV budget must be strictly smaller than local_attn_size * frame_seq_length
+#     (otherwise compression is a no-op). Here: 9360 < 12 * 1560 = 18720 (50%).
+#   - Calibration statistics are domain-agnostic and shipped in-repo; no
+#     separate calibrate step is required.
 
 denoising_step_list:
 - 1000
@@ -12,13 +20,17 @@ denoising_step_list:
 warp_denoising_step: true
 num_frame_per_block: 3
 model_name: Wan2.1-T2V-1.3B
+
 model_kwargs:
-  local_attn_size: -1
+  # Local attention window the compressor prunes from.
+  local_attn_size: 12
   timestep_shift: 5.0
-  sink_size: 0
+  sink_size: 3
+
+  # TriAttention KV compression
   kv_compression_mode: compress
-  kv_stats_path: longlive_models/kv_stats/normal_q_stats_120f_peak49.pt
-  kv_budget_tokens: 71760
+  kv_stats_path: longlive/assets/calibration_stats_81f.pt
+  kv_budget_tokens: 9360           # 50% of local-attention window (12 * 1560 = 18720 tokens)
   kv_compress_every_n_frames: 3
   kv_keep_last_frames: 3
   kv_pruning_mode: layer_perhead
@@ -30,8 +42,7 @@ model_kwargs:
   kv_tie_break_noise_scale: 1.0e-6
   kv_random_seed: 0
 
-# 120 latent-frame run with TriAttention KV compression
-# Budget: 46 frames (71760 tokens), calibrated with peak=49 frames
+# Inference settings
 data_path: example/quick_test_prompt.txt
 output_folder: videos/triattention_120f
 inference_iter: 0
